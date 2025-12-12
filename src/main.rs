@@ -168,7 +168,7 @@ fn verify_share(
     
     // Right side: ∏_{j=0}^{t-1} C_j^{x^j} mod p
     let mut rhs = BigUint::one();
-    
+                        
     for (j, commitment) in commitments.iter().enumerate() {
         // FIXED: x^j as a regular power (used as exponent)
         let x_to_j = x.pow(j as u32);
