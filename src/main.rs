@@ -178,7 +178,7 @@ fn main() {
     println!("=== Shamir Secret Sharing (SSS) & Feldman VSS (fixed) ===\n");
 
     // Field prime q (for Shamir's secret sharing arithmetic)
-    let q = BigUint::from(11u64); // secret and shares mod q
+    let q = BigUint::from(11u64); 
 
     // Commitment modulus p_commit and generator g such that q divides (p_commit - 1).
     // Here p_commit = 23, q = 11 and 23 - 1 = 22 = 2 * 11, g = 2 has order 11 mod 23.
@@ -263,7 +263,6 @@ fn main() {
         return;
     }
 
-    // Additional tests (same as you had)
     println!("\nStep 6: Testing different share combinations...");
     let subset2: Vec<_> = vec![shares[0].clone(), shares[2].clone(), shares[4].clone()];
     let recovered2 = lagrange_interpolate(&subset2, &q);
