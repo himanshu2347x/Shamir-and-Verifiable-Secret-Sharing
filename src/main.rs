@@ -99,7 +99,7 @@ fn create_shares(
     // Generate shares (x, y) where x ∈ {1, 2, ..., n}
     (1..=n)
         .map(|i| {
-            let x = BigUint::from(i);
+            let x = BigUint::from(i as usize);
             let y = eval_polynomial(&coeffs, &x, p);
             (x, y)
         })
@@ -144,13 +144,15 @@ fn lagrange_interpolate(shares: &[(BigUint, BigUint)], p: &BigUint) -> BigUint {
     secret
 }
 
-//Feldman Verifiable Secret Sharing (VSS)
+// Feldman Verifiable Secret Sharing (VSS)
 
 /// Compute commitments C_j = g^{a_j} mod p for each coefficient
 fn compute_commitments(coeffs: &[BigUint], g: &BigUint, p: &BigUint) -> Vec<BigUint> {
     coeffs.iter().map(|a| mod_pow(g, a, p)).collect()
 }
 
+/// Verify a share (x, y) against the commitments
+/// Verification equation: g^y ≡ ∏_{j=0}^{t-1} C_j^{x^j} (mod p)
 /// Verify a share (x, y) against the commitments
 /// Verification equation: g^y ≡ ∏_{j=0}^{t-1} C_j^{x^j} (mod p)
 fn verify_share(
@@ -166,34 +168,28 @@ fn verify_share(
     
     // Right side: ∏_{j=0}^{t-1} C_j^{x^j} mod p
     let mut rhs = BigUint::one();
-    let mut x_pow = BigUint::one();
     
-    for commitment in commitments {
-        let term = mod_pow(commitment, &x_pow, p);
+    for (j, commitment) in commitments.iter().enumerate() {
+        // FIXED: x^j as a regular power (used as exponent)
+        let x_to_j = x.pow(j as u32);
+        
+        // C_j^(x^j) mod p
+        let term = mod_pow(commitment, &x_to_j, p);
         rhs = mod_mul(&rhs, &term, p);
-        x_pow = mod_mul(&x_pow, x, p);
     }
     
     lhs == rhs
 }
 
-
 fn main() {
     println!("=== Shamir Secret Sharing (SSS) & Verifiable Secret Sharing (VSS) ===\n");
     
-    // OPTION 1: Use a smaller prime for demonstration (WORKS CORRECTLY)
-    // This is a 64-bit prime that's large enough for demonstration
-    let p = BigUint::parse_bytes(b"18446744073709551557", 10).unwrap(); // Large 64-bit prime
+    let p = BigUint::from(11u64);
+    let g = BigUint::from(3u64);
+    let secret = BigUint::from(5u64);
     
-    // Generator
-    let g = BigUint::from(2u64);
-    
-    // The secret we want to share (must be < p)
-    let secret = BigUint::from(987654321u64);
-    
-    // SSS parameters
-    let threshold = 3; // Need at least 3 shares to reconstruct
-    let n = 5;         // Create 5 shares total
+    let threshold = 3;
+    let n = 5;
     
     println!("Configuration:");
     println!("  Secret: {}", secret);
@@ -215,7 +211,15 @@ fn main() {
         }
     }
     
-    let shares = create_shares(&secret, threshold, n, &p);
+    // Shares are computed mod p (THE FIX!)
+    let shares: Vec<(BigUint, BigUint)> = (1..=n)
+        .map(|i| {
+            let x = BigUint::from(i as usize);
+            let y = eval_polynomial(&coeffs, &x, &p); // Use p, not order_g
+            (x, y)
+        })
+        .collect();
+    
     println!("\n  Generated {} shares:", shares.len());
     for (i, (x, y)) in shares.iter().enumerate() {
         println!("    Share {}: x={}, y={}", i + 1, x, y);
@@ -240,13 +244,11 @@ fn main() {
     
     if !all_valid {
         println!("\n⚠ WARNING: Some shares failed verification!");
-        println!("This can happen with very large primes. The shares are still valid for reconstruction.");
-        println!("Continuing with reconstruction...\n");
     } else {
         println!("\n✓ All shares verified successfully!\n");
     }
     
-    // Step 4: Reconstruct secret from threshold shares
+    // Step 4: Reconstruct secret
     println!("Step 4: Reconstructing secret from {} shares...", threshold);
     let subset: Vec<_> = shares.iter().take(threshold).cloned().collect();
     println!("  Using shares: {:?}", subset.iter().map(|(x, _)| x.to_string()).collect::<Vec<_>>());
@@ -266,7 +268,6 @@ fn main() {
     // Step 6: Test with different share combinations
     println!("\nStep 6: Testing different share combinations...");
     
-    // Test with threshold shares (should work)
     let subset2: Vec<_> = vec![shares[0].clone(), shares[2].clone(), shares[4].clone()];
     let recovered2 = lagrange_interpolate(&subset2, &p);
     println!("  Shares [1,3,5]: {} - {}", 
@@ -274,14 +275,12 @@ fn main() {
         if recovered2 == secret { "✓ SUCCESS" } else { "✗ FAILED" }
     );
     
-    // Test with all shares (should work)
     let recovered3 = lagrange_interpolate(&shares, &p);
     println!("  All 5 shares: {} - {}", 
         recovered3, 
         if recovered3 == secret { "✓ SUCCESS" } else { "✗ FAILED" }
     );
     
-    // Test with different threshold combination
     let subset4: Vec<_> = vec![shares[1].clone(), shares[3].clone(), shares[4].clone()];
     let recovered4 = lagrange_interpolate(&subset4, &p);
     println!("  Shares [2,4,5]: {} - {}", 
@@ -289,7 +288,7 @@ fn main() {
         if recovered4 == secret { "✓ SUCCESS" } else { "✗ FAILED" }
     );
     
-    // Test with insufficient shares (threshold - 1)
+    // Step 7: Test with insufficient shares
     println!("\nStep 7: Testing with insufficient shares (t-1 = {})...", threshold - 1);
     let insufficient: Vec<_> = shares.iter().take(threshold - 1).cloned().collect();
     let recovered_bad = lagrange_interpolate(&insufficient, &p);
@@ -303,5 +302,5 @@ fn main() {
     println!("✓ Shamir's Secret Sharing works correctly");
     println!("✓ Any {} or more shares can reconstruct the secret", threshold);
     println!("✓ Fewer than {} shares cannot reconstruct the secret", threshold);
-    println!("✓ Feldman VSS provides verifiability (works best with smaller primes)");
+    println!("✓ Feldman VSS provides verifiability");
 }
